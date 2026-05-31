@@ -207,4 +207,75 @@ suite('VCSE Mode Core Logic Test Suite', () => {
     assert.strictEqual(isValidPath(term, ['fun-body', 'fun-name']), false);
     assert.strictEqual(isValidPath(term, ['app-func']), false);
   });
+
+  // 7. Undo/Redo State Logic Tests
+  test('Undo and Redo State Transitions', () => {
+    let state = {
+      program: { type: 'hole' } as Term,
+      cursorPath: [] as Path,
+      history: [] as { program: Term; cursorPath: Path }[],
+      future: [] as { program: Term; cursorPath: Path }[]
+    };
+
+    // Simulate an edit action
+    const editState = (newProg: Term, newPath: Path) => {
+      state.history.push({ program: state.program, cursorPath: state.cursorPath });
+      state.future = [];
+      state.program = newProg;
+      state.cursorPath = newPath;
+    };
+
+    // Apply first edit: var x
+    editState({ type: 'var', name: 'x' }, []);
+    assert.deepStrictEqual(state.program, { type: 'var', name: 'x' });
+    assert.strictEqual(state.history.length, 1);
+    assert.strictEqual(state.future.length, 0);
+
+    // Apply second edit: rename y
+    editState({ type: 'var', name: 'y' }, ['var-name']);
+    assert.deepStrictEqual(state.program, { type: 'var', name: 'y' });
+    assert.strictEqual(state.history.length, 2);
+    assert.strictEqual(state.future.length, 0);
+
+    // Perform Undo
+    const undo = () => {
+      if (state.history.length === 0) {return;}
+      const prev = state.history.pop()!;
+      state.future.push({ program: state.program, cursorPath: state.cursorPath });
+      state.program = prev.program;
+      state.cursorPath = prev.cursorPath;
+    };
+
+    undo();
+    assert.deepStrictEqual(state.program, { type: 'var', name: 'x' });
+    assert.deepStrictEqual(state.cursorPath, []);
+    assert.strictEqual(state.history.length, 1);
+    assert.strictEqual(state.future.length, 1);
+
+    undo();
+    assert.deepStrictEqual(state.program, { type: 'hole' });
+    assert.deepStrictEqual(state.cursorPath, []);
+    assert.strictEqual(state.history.length, 0);
+    assert.strictEqual(state.future.length, 2);
+
+    // Perform Redo
+    const redo = () => {
+      if (state.future.length === 0) {return;}
+      const next = state.future.pop()!;
+      state.history.push({ program: state.program, cursorPath: state.cursorPath });
+      state.program = next.program;
+      state.cursorPath = next.cursorPath;
+    };
+
+    redo();
+    assert.deepStrictEqual(state.program, { type: 'var', name: 'x' });
+    assert.deepStrictEqual(state.cursorPath, []);
+    assert.strictEqual(state.history.length, 1);
+    assert.strictEqual(state.future.length, 1);
+
+    // Apply another edit (clears future)
+    editState({ type: 'fun', name: 'f', body: state.program }, []);
+    assert.strictEqual(state.future.length, 0);
+    assert.strictEqual(state.history.length, 2);
+  });
 });

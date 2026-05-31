@@ -36,6 +36,14 @@
       {
         "command": "vcse-mode.save",
         "title": "Save File"
+      },
+      {
+        "command": "vcse-mode.undo",
+        "title": "Undo"
+      },
+      {
+        "command": "vcse-mode.redo",
+        "title": "Redo"
       }
     ],
     "keybindings": [
@@ -54,6 +62,20 @@
         "key": "cmd+s",
         "mac": "cmd+s",
         "win": "ctrl+s",
+        "when": "editorTextFocus && vcseModeActive"
+      },
+      {
+        "command": "vcse-mode.undo",
+        "key": "cmd+z",
+        "mac": "cmd+z",
+        "win": "ctrl+z",
+        "when": "editorTextFocus && vcseModeActive"
+      },
+      {
+        "command": "vcse-mode.redo",
+        "key": "cmd+shift+z",
+        "mac": "cmd+shift+z",
+        "win": "ctrl+y",
         "when": "editorTextFocus && vcseModeActive"
       }
     ]

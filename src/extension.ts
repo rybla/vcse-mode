@@ -19,6 +19,8 @@ export interface ExtensionState {
   cursorPath: Path;
   renderedText: string;
   spans: NodeSpan[];
+  history: { program: Term; cursorPath: Path }[];
+  future: { program: Term; cursorPath: Path }[];
 }
 
 const extensionStates = new Map<string, ExtensionState>();
@@ -136,7 +138,9 @@ export function activate(context: vscode.ExtensionContext) {
         program,
         cursorPath: [],
         renderedText: text,
-        spans
+        spans,
+        history: [],
+        future: []
       };
       extensionStates.set(projectionUri.toString(), state);
     }
@@ -208,6 +212,64 @@ export function activate(context: vscode.ExtensionContext) {
     } catch (err: any) {
       vscode.window.showErrorMessage(`Failed to save VCSE file: ${err.message}`);
     }
+  });
+
+  // Command: Undo
+  const undoDisposable = vscode.commands.registerCommand('vcse-mode.undo', () => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.scheme !== 'vcse-projection') {return;}
+
+    const state = extensionStates.get(editor.document.uri.toString());
+    if (!state || state.history.length === 0) {
+      vscode.window.showInformationMessage('Nothing to undo.');
+      return;
+    }
+
+    const prev = state.history.pop()!;
+    state.future.push({ program: state.program, cursorPath: state.cursorPath });
+
+    state.program = prev.program;
+    state.cursorPath = prev.cursorPath;
+
+    updateProjectionDocument(state, provider);
+
+    setTimeout(() => {
+      const activeEditor = vscode.window.visibleTextEditors.find(
+        e => e.document.uri.toString() === state.projectionUri.toString()
+      );
+      if (activeEditor) {
+        updateEditorDecorationsAndSelection(activeEditor, state);
+      }
+    }, 50);
+  });
+
+  // Command: Redo
+  const redoDisposable = vscode.commands.registerCommand('vcse-mode.redo', () => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.scheme !== 'vcse-projection') {return;}
+
+    const state = extensionStates.get(editor.document.uri.toString());
+    if (!state || state.future.length === 0) {
+      vscode.window.showInformationMessage('Nothing to redo.');
+      return;
+    }
+
+    const next = state.future.pop()!;
+    state.history.push({ program: state.program, cursorPath: state.cursorPath });
+
+    state.program = next.program;
+    state.cursorPath = next.cursorPath;
+
+    updateProjectionDocument(state, provider);
+
+    setTimeout(() => {
+      const activeEditor = vscode.window.visibleTextEditors.find(
+        e => e.document.uri.toString() === state.projectionUri.toString()
+      );
+      if (activeEditor) {
+        updateEditorDecorationsAndSelection(activeEditor, state);
+      }
+    }, 50);
   });
 
   // Navigation helpers
@@ -354,6 +416,11 @@ export function activate(context: vscode.ExtensionContext) {
       if (selected && selected.action) {
         try {
           const newProgram = applyEdit(state.program, state.cursorPath, selected.action);
+          
+          // Push current state to history and clear future
+          state.history.push({ program: state.program, cursorPath: state.cursorPath });
+          state.future = [];
+
           state.program = newProgram;
 
           if (!isValidPath(newProgram, state.cursorPath)) {
@@ -437,6 +504,8 @@ export function activate(context: vscode.ExtensionContext) {
     enterDisposable,
     leaveDisposable,
     saveDisposable,
+    undoDisposable,
+    redoDisposable,
     navigateLeftDisposable,
     navigateRightDisposable,
     openPickerDisposable,
