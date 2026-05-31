@@ -30,7 +30,55 @@ export type EditAction =
   | { type: 'fun'; name: string }
   | { type: 'app' }
   | { type: 'let'; name: string }
-  | { type: 'delete' };
+  | { type: 'delete' }
+  | { type: 'cut' }
+  | { type: 'copy' }
+  | { type: 'paste'; clipboardNode: Term | string };
+
+/**
+ * Retrieves the Term or string Name node at the specified Path.
+ */
+export function getNodeAtPath(term: Term, path: Path): Term | string {
+  if (path.length === 0) {
+    return term;
+  }
+  const [first, ...rest] = path;
+  switch (term.type) {
+    case 'var':
+      if (first === 'var-name' && rest.length === 0) {
+        return term.name;
+      }
+      break;
+    case 'fun':
+      if (first === 'fun-name' && rest.length === 0) {
+        return term.name;
+      }
+      if (first === 'fun-body') {
+        return getNodeAtPath(term.body, rest);
+      }
+      break;
+    case 'app':
+      if (first === 'app-func') {
+        return getNodeAtPath(term.func, rest);
+      }
+      if (first === 'app-arg') {
+        return getNodeAtPath(term.arg, rest);
+      }
+      break;
+    case 'let':
+      if (first === 'let-name' && rest.length === 0) {
+        return term.name;
+      }
+      if (first === 'let-value') {
+        return getNodeAtPath(term.value, rest);
+      }
+      if (first === 'let-body') {
+        return getNodeAtPath(term.body, rest);
+      }
+      break;
+  }
+  throw new Error(`Invalid path step ${first} on term type ${term.type}`);
+}
 
 /**
  * Validates that an arbitrary object matches the Term type structure.
@@ -218,8 +266,17 @@ export function applyEdit(term: Term, path: Path, action: EditAction): Term {
     if (action.type === 'let') {
       return { type: 'let', name: action.name, value: { type: 'hole' }, body: term };
     }
-    if (action.type === 'delete') {
+    if (action.type === 'delete' || action.type === 'cut') {
       return { type: 'hole' };
+    }
+    if (action.type === 'copy') {
+      return term;
+    }
+    if (action.type === 'paste') {
+      if (typeof action.clipboardNode === 'string') {
+        throw new Error('Cannot paste a name onto a term node');
+      }
+      return JSON.parse(JSON.stringify(action.clipboardNode));
     }
     throw new Error(`Invalid action ${action.type} at term node`);
   }
@@ -227,14 +284,42 @@ export function applyEdit(term: Term, path: Path, action: EditAction): Term {
   const [first, ...rest] = path;
   switch (term.type) {
     case 'var':
-      if (first === 'var-name' && rest.length === 0 && action.type === 'rename') {
-        return { type: 'var', name: action.name };
+      if (first === 'var-name' && rest.length === 0) {
+        if (action.type === 'rename') {
+          return { type: 'var', name: action.name };
+        }
+        if (action.type === 'cut') {
+          return { type: 'var', name: '?' };
+        }
+        if (action.type === 'copy') {
+          return term;
+        }
+        if (action.type === 'paste') {
+          if (typeof action.clipboardNode !== 'string') {
+            throw new Error('Cannot paste a term onto a name node');
+          }
+          return { type: 'var', name: action.clipboardNode };
+        }
       }
       break;
 
     case 'fun':
-      if (first === 'fun-name' && rest.length === 0 && action.type === 'rename') {
-        return { type: 'fun', name: action.name, body: term.body };
+      if (first === 'fun-name' && rest.length === 0) {
+        if (action.type === 'rename') {
+          return { type: 'fun', name: action.name, body: term.body };
+        }
+        if (action.type === 'cut') {
+          return { type: 'fun', name: '?', body: term.body };
+        }
+        if (action.type === 'copy') {
+          return term;
+        }
+        if (action.type === 'paste') {
+          if (typeof action.clipboardNode !== 'string') {
+            throw new Error('Cannot paste a term onto a name node');
+          }
+          return { type: 'fun', name: action.clipboardNode, body: term.body };
+        }
       }
       if (first === 'fun-body') {
         return { type: 'fun', name: term.name, body: applyEdit(term.body, rest, action) };
@@ -251,8 +336,22 @@ export function applyEdit(term: Term, path: Path, action: EditAction): Term {
       break;
 
     case 'let':
-      if (first === 'let-name' && rest.length === 0 && action.type === 'rename') {
-        return { type: 'let', name: action.name, value: term.value, body: term.body };
+      if (first === 'let-name' && rest.length === 0) {
+        if (action.type === 'rename') {
+          return { type: 'let', name: action.name, value: term.value, body: term.body };
+        }
+        if (action.type === 'cut') {
+          return { type: 'let', name: '?', value: term.value, body: term.body };
+        }
+        if (action.type === 'copy') {
+          return term;
+        }
+        if (action.type === 'paste') {
+          if (typeof action.clipboardNode !== 'string') {
+            throw new Error('Cannot paste a term onto a name node');
+          }
+          return { type: 'let', name: action.clipboardNode, value: term.value, body: term.body };
+        }
       }
       if (first === 'let-value') {
         return { type: 'let', name: term.name, value: applyEdit(term.value, rest, action), body: term.body };

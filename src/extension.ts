@@ -9,7 +9,8 @@ import {
   getLinearPaths,
   prettyPrint,
   applyEdit,
-  isValidPath
+  isValidPath,
+  getNodeAtPath
 } from './core';
 
 export interface ExtensionState {
@@ -21,6 +22,7 @@ export interface ExtensionState {
   spans: NodeSpan[];
   history: { program: Term; cursorPath: Path }[];
   future: { program: Term; cursorPath: Path }[];
+  clipboard?: Term | string;
 }
 
 const extensionStates = new Map<string, ExtensionState>();
@@ -140,7 +142,8 @@ export function activate(context: vscode.ExtensionContext) {
         renderedText: text,
         spans,
         history: [],
-        future: []
+        future: [],
+        clipboard: undefined
       };
       extensionStates.set(projectionUri.toString(), state);
     }
@@ -386,6 +389,35 @@ export function activate(context: vscode.ExtensionContext) {
             action: { type: 'delete' }
           });
         }
+
+        // 6. cut
+        if (qClean.length === 0 || 'cut'.includes(qClean.toLowerCase())) {
+          items.push({
+            label: 'cut',
+            description: 'Cut focused term to clipboard and replace with ?',
+            action: { type: 'cut' }
+          });
+        }
+
+        // 7. copy
+        if (qClean.length === 0 || 'copy'.includes(qClean.toLowerCase())) {
+          items.push({
+            label: 'copy',
+            description: 'Copy focused term to clipboard',
+            action: { type: 'copy' }
+          });
+        }
+
+        // 8. paste
+        if (state.clipboard !== undefined && typeof state.clipboard !== 'string') {
+          if (qClean.length === 0 || 'paste'.includes(qClean.toLowerCase())) {
+            items.push({
+              label: 'paste',
+              description: 'Paste term from clipboard',
+              action: { type: 'paste', clipboardNode: state.clipboard }
+            });
+          }
+        }
       } else {
         // Name node
         if (qClean.length > 0) {
@@ -399,6 +431,35 @@ export function activate(context: vscode.ExtensionContext) {
             label: 'rename <name>',
             description: 'Type a name to rename',
           });
+        }
+
+        // cut
+        if (qClean.length === 0 || 'cut'.includes(qClean.toLowerCase())) {
+          items.push({
+            label: 'cut',
+            description: 'Cut focused name to clipboard and replace with ?',
+            action: { type: 'cut' }
+          });
+        }
+
+        // copy
+        if (qClean.length === 0 || 'copy'.includes(qClean.toLowerCase())) {
+          items.push({
+            label: 'copy',
+            description: 'Copy focused name to clipboard',
+            action: { type: 'copy' }
+          });
+        }
+
+        // paste
+        if (state.clipboard !== undefined && typeof state.clipboard === 'string') {
+          if (qClean.length === 0 || 'paste'.includes(qClean.toLowerCase())) {
+            items.push({
+              label: 'paste',
+              description: 'Paste name from clipboard',
+              action: { type: 'paste', clipboardNode: state.clipboard }
+            });
+          }
         }
       }
 
@@ -415,11 +476,17 @@ export function activate(context: vscode.ExtensionContext) {
       const selected = quickPick.selectedItems[0];
       if (selected && selected.action) {
         try {
+          if (selected.action.type === 'cut' || selected.action.type === 'copy') {
+            const focusedNode = getNodeAtPath(state.program, state.cursorPath);
+            state.clipboard = typeof focusedNode === 'string' ? focusedNode : JSON.parse(JSON.stringify(focusedNode));
+          }
+
           const newProgram = applyEdit(state.program, state.cursorPath, selected.action);
           
-          // Push current state to history and clear future
-          state.history.push({ program: state.program, cursorPath: state.cursorPath });
-          state.future = [];
+          if (selected.action.type !== 'copy') {
+            state.history.push({ program: state.program, cursorPath: state.cursorPath });
+            state.future = [];
+          }
 
           state.program = newProgram;
 
@@ -445,7 +512,9 @@ export function activate(context: vscode.ExtensionContext) {
       quickPick.dispose();
     });
 
-    quickPick.onDidHide(() => quickPick.dispose());
+    quickPick.onDidHide(() => {
+      quickPick.dispose();
+    });
     quickPick.show();
   });
 

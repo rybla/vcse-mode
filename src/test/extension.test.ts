@@ -7,7 +7,8 @@ import {
   prettyPrint,
   getLinearPaths,
   applyEdit,
-  isValidPath
+  isValidPath,
+  getNodeAtPath
 } from '../core';
 
 suite('VCSE Mode Core Logic Test Suite', () => {
@@ -277,5 +278,202 @@ suite('VCSE Mode Core Logic Test Suite', () => {
     editState({ type: 'fun', name: 'f', body: state.program }, []);
     assert.strictEqual(state.future.length, 0);
     assert.strictEqual(state.history.length, 2);
+  });
+
+  // 8. getNodeAtPath Tests
+  test('getNodeAtPath - retrieves correct nodes', () => {
+    const term: Term = {
+      type: 'fun',
+      name: 'x',
+      body: { type: 'var', name: 'y' }
+    };
+    assert.deepStrictEqual(getNodeAtPath(term, []), term);
+    assert.strictEqual(getNodeAtPath(term, ['fun-name']), 'x');
+    assert.deepStrictEqual(getNodeAtPath(term, ['fun-body']), { type: 'var', name: 'y' });
+    assert.strictEqual(getNodeAtPath(term, ['fun-body', 'var-name']), 'y');
+  });
+
+  // 9. Cut, Copy, Paste Pure Logic Tests
+  test('applyEdit - copy, cut, paste pure logic', () => {
+    const term: Term = { type: 'var', name: 'x' };
+
+    // Term copying
+    const copyTermResult = applyEdit(term, [], { type: 'copy' });
+    assert.deepStrictEqual(copyTermResult, term);
+
+    // Term cutting
+    const cutTermResult = applyEdit(term, [], { type: 'cut' });
+    assert.deepStrictEqual(cutTermResult, { type: 'hole' });
+
+    // Term pasting
+    const clipboardTerm: Term = { type: 'fun', name: 'z', body: { type: 'hole' } };
+    const pasteTermResult = applyEdit(term, [], { type: 'paste', clipboardNode: clipboardTerm });
+    assert.deepStrictEqual(pasteTermResult, clipboardTerm);
+
+    // Term pasting invalid sort (pasting string name onto term node)
+    assert.throws(() => {
+      applyEdit(term, [], { type: 'paste', clipboardNode: 'someName' });
+    }, /Cannot paste a name onto a term node/);
+
+    // Name copying
+    const copyNameResult = applyEdit(term, ['var-name'], { type: 'copy' });
+    assert.deepStrictEqual(copyNameResult, term);
+
+    // Name cutting
+    const cutNameResult = applyEdit(term, ['var-name'], { type: 'cut' });
+    assert.deepStrictEqual(cutNameResult, { type: 'var', name: '?' });
+
+    // Name pasting
+    const pasteNameResult = applyEdit(term, ['var-name'], { type: 'paste', clipboardNode: 'newVarName' });
+    assert.deepStrictEqual(pasteNameResult, { type: 'var', name: 'newVarName' });
+
+    // Name pasting invalid sort (pasting term onto name node)
+    assert.throws(() => {
+      applyEdit(term, ['var-name'], { type: 'paste', clipboardNode: { type: 'hole' } });
+    }, /Cannot paste a term onto a name node/);
+  });
+
+  // 10. Cut, Copy, Paste Sequence & Undo/Redo Integration Tests
+  test('Integration of Cut, Copy, Paste, and Undo/Redo sequence', () => {
+    // We will simulate a simplified version of ExtensionState's transition logic
+    let state = {
+      program: {
+        type: 'let',
+        name: 'f',
+        value: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } },
+        body: {
+          type: 'app',
+          func: { type: 'var', name: 'f' },
+          arg: { type: 'hole' }
+        }
+      } as Term,
+      cursorPath: [] as Path,
+      history: [] as { program: Term; cursorPath: Path }[],
+      future: [] as { program: Term; cursorPath: Path }[],
+      clipboard: undefined as Term | string | undefined
+    };
+
+    const runAction = (path: Path, actionType: 'cut' | 'copy' | 'paste') => {
+      state.cursorPath = path;
+      const focusedNode = getNodeAtPath(state.program, state.cursorPath);
+
+      if (actionType === 'cut' || actionType === 'copy') {
+        state.clipboard = typeof focusedNode === 'string' ? focusedNode : JSON.parse(JSON.stringify(focusedNode));
+      }
+
+      let editAction: any;
+      if (actionType === 'cut') {
+        editAction = { type: 'cut' };
+      } else if (actionType === 'copy') {
+        editAction = { type: 'copy' };
+      } else {
+        editAction = { type: 'paste', clipboardNode: state.clipboard! };
+      }
+
+      const newProgram = applyEdit(state.program, state.cursorPath, editAction);
+
+      if (actionType !== 'copy') {
+        state.history.push({ program: state.program, cursorPath: state.cursorPath });
+        state.future = [];
+      }
+
+      state.program = newProgram;
+    };
+
+    const undo = () => {
+      if (state.history.length === 0) { return; }
+      const prev = state.history.pop()!;
+      state.future.push({ program: state.program, cursorPath: state.cursorPath });
+      state.program = prev.program;
+      state.cursorPath = prev.cursorPath;
+    };
+
+    const redo = () => {
+      if (state.future.length === 0) { return; }
+      const next = state.future.pop()!;
+      state.history.push({ program: state.program, cursorPath: state.cursorPath });
+      state.program = next.program;
+      state.cursorPath = next.cursorPath;
+    };
+
+    // 1. Copy the function value at 'let-value'
+    runAction(['let-value'], 'copy');
+    assert.deepStrictEqual(state.clipboard, { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } });
+    assert.strictEqual(state.history.length, 0); // copy doesn't affect history
+    assert.strictEqual(state.future.length, 0);
+
+    // 2. Paste it into the 'let-body', 'app-arg' (currently hole)
+    runAction(['let-body', 'app-arg'], 'paste');
+    assert.strictEqual(state.history.length, 1);
+    assert.strictEqual(state.future.length, 0);
+    assert.deepStrictEqual(state.program, {
+      type: 'let',
+      name: 'f',
+      value: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } },
+      body: {
+        type: 'app',
+        func: { type: 'var', name: 'f' },
+        arg: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } }
+      }
+    });
+
+    // 3. Undo the paste
+    undo();
+    assert.strictEqual(state.history.length, 0);
+    assert.strictEqual(state.future.length, 1);
+    assert.deepStrictEqual(state.program, {
+      type: 'let',
+      name: 'f',
+      value: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } },
+      body: {
+        type: 'app',
+        func: { type: 'var', name: 'f' },
+        arg: { type: 'hole' }
+      }
+    });
+
+    // 4. Redo the paste
+    redo();
+    assert.strictEqual(state.history.length, 1);
+    assert.strictEqual(state.future.length, 0);
+    assert.deepStrictEqual(state.program, {
+      type: 'let',
+      name: 'f',
+      value: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } },
+      body: {
+        type: 'app',
+        func: { type: 'var', name: 'f' },
+        arg: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } }
+      }
+    });
+
+    // 5. Cut the variable name 'f' at 'let-body', 'app-func', 'var-name'
+    runAction(['let-body', 'app-func', 'var-name'], 'cut');
+    assert.strictEqual(state.clipboard, 'f');
+    assert.strictEqual(state.history.length, 2);
+    assert.deepStrictEqual(state.program, {
+      type: 'let',
+      name: 'f',
+      value: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } },
+      body: {
+        type: 'app',
+        func: { type: 'var', name: '?' },
+        arg: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } }
+      }
+    });
+
+    // 6. Paste the cut name into 'let-name' (which currently has 'f')
+    runAction(['let-name'], 'paste');
+    assert.strictEqual(state.history.length, 3);
+    assert.deepStrictEqual(state.program, {
+      type: 'let',
+      name: 'f',
+      value: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } },
+      body: {
+        type: 'app',
+        func: { type: 'var', name: '?' },
+        arg: { type: 'fun', name: 'x', body: { type: 'var', name: 'x' } }
+      }
+    });
   });
 });
