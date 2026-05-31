@@ -14,8 +14,47 @@
   "contributes": {
     "commands": [
       {
-        "command": "vcse-mode.helloWorld",
-        "title": "Hello World"
+        "command": "vcse-mode.enter",
+        "title": "Enter VCSE Mode"
+      },
+      {
+        "command": "vcse-mode.leave",
+        "title": "Leave VCSE Mode"
+      },
+      {
+        "command": "vcse-mode.openPicker",
+        "title": "Open Structural Edit Action Picker"
+      },
+      {
+        "command": "vcse-mode.navigateLeft",
+        "title": "Navigate Left"
+      },
+      {
+        "command": "vcse-mode.navigateRight",
+        "title": "Navigate Right"
+      },
+      {
+        "command": "vcse-mode.save",
+        "title": "Save File"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "vcse-mode.navigateLeft",
+        "key": "left",
+        "when": "editorTextFocus && vcseModeActive"
+      },
+      {
+        "command": "vcse-mode.navigateRight",
+        "key": "right",
+        "when": "editorTextFocus && vcseModeActive"
+      },
+      {
+        "command": "vcse-mode.save",
+        "key": "cmd+s",
+        "mac": "cmd+s",
+        "win": "ctrl+s",
+        "when": "editorTextFocus && vcseModeActive"
       }
     ]
   },
